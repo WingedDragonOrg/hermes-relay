@@ -1,4 +1,4 @@
-name: Build patched Android APK
+name: Build patched arm64 Android APK
 
 on:
   workflow_dispatch:
@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   build:
-    name: Test and build sideload APK
+    name: Test and build arm64 sideload APK
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
@@ -57,13 +57,45 @@ jobs:
       - name: Run Android lint
         run: ./gradlew lint --console=plain
 
-      - name: Build installable sideload debug APK
-        run: ./gradlew :app:assembleSideloadDebug --console=plain
+      - name: Build installable arm64-v8a sideload debug APK
+        run: |
+          ./gradlew :app:clean :app:assembleSideloadDebug \
+            -Phermes.arm64Only=true \
+            --console=plain
+
+      - name: Verify APK contains only arm64-v8a native libraries
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+          import sys
+          import zipfile
+
+          output_dir = Path("app/build/outputs/apk/sideload/debug")
+          apks = list(output_dir.glob("*.apk"))
+          if len(apks) != 1:
+              print(f"expected exactly one APK, found {len(apks)}: {apks}", file=sys.stderr)
+              raise SystemExit(1)
+
+          source = apks[0]
+          with zipfile.ZipFile(source) as archive:
+              abis = sorted({
+                  name.split("/")[1]
+                  for name in archive.namelist()
+                  if name.startswith("lib/") and name.count("/") >= 2
+              })
+          print("native_abis=" + ",".join(abis))
+          if abis != ["arm64-v8a"]:
+              raise SystemExit(1)
+
+          destination = output_dir / "hermes-relay-message-interim-arm64-v8a.apk"
+          source.rename(destination)
+          print("apk=" + str(destination))
+          PY
 
       - name: Scan APK for unsupported collection APIs
         run: |
           python3 scripts/check-android-collection-apis.py \
-            --apk app/build/outputs/apk/sideload/debug/*.apk
+            --apk app/build/outputs/apk/sideload/debug/hermes-relay-message-interim-arm64-v8a.apk
 
       - name: Generate SHA-256 checksum
         run: |
@@ -74,9 +106,9 @@ jobs:
       - name: Upload patched APK
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: hermes-relay-message-interim-sideload-${{ github.sha }}
+          name: hermes-relay-message-interim-arm64-v8a-${{ github.sha }}
           path: |
-            app/build/outputs/apk/sideload/debug/*.apk
+            app/build/outputs/apk/sideload/debug/hermes-relay-message-interim-arm64-v8a.apk
             app/build/outputs/apk/sideload/debug/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

@@ -7,6 +7,10 @@ plugins {
     alias(libs.plugins.play.publisher)
 }
 
+val buildArm64Only = providers.gradleProperty("hermes.arm64Only")
+    .map(String::toBooleanStrict)
+    .orElse(false)
+
 // Rename output artifacts to include the app version. AGP respects
 // `archivesName` for both APK (assemble*) and AAB (bundle*) outputs, so
 // this single line produces `hermes-relay-<version>-<flavor>-<buildType>`
@@ -40,6 +44,15 @@ android {
         targetSdk = 35
         versionCode = libs.versions.appVersionCode.get().toInt()
         versionName = libs.versions.appVersionName.get()
+
+        // Optional CI/local packaging mode for a smaller sideload APK. Keep the
+        // default universal build unchanged; callers must opt in explicitly via
+        // `-Phermes.arm64Only=true`.
+        if (buildArm64Only.get()) {
+            ndk {
+                abiFilters += listOf("arm64-v8a")
+            }
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
